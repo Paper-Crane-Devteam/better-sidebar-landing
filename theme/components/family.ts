@@ -42,6 +42,19 @@ export const FAMILY: FamilyProduct[] = [
       es: 'Barra lateral, edición por lotes y búsqueda para listas de YouTube',
     },
   },
+  {
+    id: 'origamitube-subscriptions',
+    name: 'OrigamiTube Subscriptions',
+    href: '/origamitube-subscriptions/',
+    icon: '/origamitube-subscriptions/assets/icon128.png',
+    desc: {
+      en: 'Groups and a new-video feed for your YouTube subscriptions',
+      zh: '为 YouTube 订阅加上分组和新视频 feed',
+      'zh-tw': '為 YouTube 訂閱加上分組和新影片 feed',
+      ja: 'YouTube の登録チャンネルにグループと新着フィードを',
+      es: 'Grupos y un feed de videos nuevos para tus suscripciones de YouTube',
+    },
+  },
 ];
 
 export const FAMILY_LABEL: Record<Lang, string> = {

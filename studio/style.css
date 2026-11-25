@@ -127,7 +127,8 @@ h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.35rem; lin
 .hero-mark figcaption { font-size: 0.6rem; color: var(--ink-3); }
 
 /* Products */
-.products { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+/* Four products: a 2×2 grid, so no card sits alone on its row. */
+.products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .product {
   display: flex; flex-direction: column;
   padding: 32px; background: var(--paper-0);
