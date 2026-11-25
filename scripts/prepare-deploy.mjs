@@ -1,5 +1,7 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 const origin = 'https://papercranedev.com';
 const base = '/better-sidebar/';
@@ -106,7 +108,37 @@ await writeFile(new URL('robots.txt', output), `User-agent: *\nAllow: /\n\nSitem
 // other products deployed as separate Workers on the same host publish their
 // own sitemap under their path. Add new products to SIBLING_SITEMAPS.
 const SIBLING_SITEMAPS = ['/better-playlists/sitemap.xml', '/origamitube-subscriptions/sitemap.xml', '/viewspike/sitemap.xml'];
-await writeFile(new URL('sitemap-pages.xml', output), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc></url>\n${pages.map(f => `  <url><loc>${urlFor(f)}</loc></url>`).join('\n')}\n</urlset>\n`);
+// Only English pages go in the sitemap for now. The new domain gets a small
+// crawl budget, and ~80% of the 179 URLs were translations of the same pages,
+// which left almost everything "Discovered - currently not indexed". Translated
+// pages stay live and are still found through hreflang alternates. Set
+// SITEMAP_LOCALES to add locales back once the English pages are indexed.
+const SITEMAP_LOCALES = ['en'];
+const NON_DEFAULT_LOCALES = ['zh', 'zh-tw', 'ja', 'es'];
+const localeOf = file => NON_DEFAULT_LOCALES.find(l => file.startsWith(`${l}/`)) ?? 'en';
+// <lastmod> = last git commit touching the page source (docs/<locale>/...).
+// Omitted when the source can't be resolved (e.g. not a git checkout).
+const root = new URL('../', import.meta.url);
+function gitDate(relPath) {
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%cs', '--', relPath], { cwd: root, encoding: 'utf8' }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+function lastmodFor(file) {
+  const locale = localeOf(file);
+  const rel = (locale === 'en' ? file : file.slice(locale.length + 1)).replace(/\.html$/, '');
+  for (const ext of ['.md', '.mdx']) {
+    const src = `docs/${locale}/${rel}${ext}`;
+    if (existsSync(new URL(src, root))) return gitDate(src);
+  }
+  return null;
+}
+const urlEntry = (loc, lastmod) => `  <url><loc>${loc}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
+const sitemapPages = pages.filter(f => SITEMAP_LOCALES.includes(localeOf(f))).sort();
+const entries = [urlEntry(`${origin}/`, gitDate('studio/index.html')), ...sitemapPages.map(f => urlEntry(urlFor(f), lastmodFor(f)))];
+await writeFile(new URL('sitemap-pages.xml', output), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>\n`);
 const sitemaps = ['/sitemap-pages.xml', ...SIBLING_SITEMAPS];
 await writeFile(new URL('sitemap.xml', output), `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemaps.map(p => `  <sitemap><loc>${origin}${p}</loc></sitemap>`).join('\n')}\n</sitemapindex>\n`);
 console.log(`Prepared ${pages.length} canonical pages, language alternates, Open Graph, Twitter cards, sitemap, redirects, and real 404 handling.`);
