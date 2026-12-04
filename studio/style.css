@@ -13,6 +13,12 @@
   --ink-3: #b8afa4;
   --seal: #c1272d;
   --crease: #e3ded8;
+  /* Hero crane only. The one place colour is allowed to be loud:
+     a single coloured object on an ink-and-paper page. */
+  --crane-deep: #24236e;
+  --crane-mid: #e0335f;
+  --crane-lit: #ff7a3c;
+  --crane-gold: #ffd46b;
   --radius: 2px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --max: 1120px;
@@ -124,6 +130,9 @@ h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.35rem; lin
 .proof span { font-size: 0.62rem; color: var(--ink-2); }
 .hero-mark { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 20px; }
 .hero-mark img { width: min(100%, 320px); opacity: 0.88; }
+.hero-mark .crane-gl { display: none; width: min(100%, 460px); aspect-ratio: 1; }
+.hero-mark.is-3d .crane-gl { display: block; }
+.hero-mark.is-3d img { display: none; }
 .hero-mark figcaption { font-size: 0.6rem; color: var(--ink-3); }
 
 /* Products */

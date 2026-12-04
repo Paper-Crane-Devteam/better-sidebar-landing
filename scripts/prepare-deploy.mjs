@@ -26,6 +26,7 @@ const studio = new URL('../studio/', import.meta.url);
 await cp(new URL('index.html', studio), new URL('index.html', output));
 await mkdir(new URL('studio/', output), { recursive: true });
 await cp(new URL('style.css', studio), new URL('studio/style.css', output));
+await cp(new URL('crane.js', studio), new URL('studio/crane.js', output));
 const studioHtml = await readFile(new URL('index.html', output), 'utf8');
 assert(studioHtml.includes(`rel="canonical" href="${origin}/"`), 'Studio home canonical missing');
 const redirects = [`/better-sidebar ${base} 301`];
