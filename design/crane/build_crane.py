@@ -140,11 +140,18 @@ make('tail', flap(t_a, t_b, t_tip, 0.13))
 WING_LEN = P['wing_len']
 DIHEDRAL = math.radians(P['dihedral'])
 SWEEP = P['sweep']
-CREASE = 0.035     # centre crease stands up, so the two halves catch light differently
+# The back: a puffed crane shows a raised diamond between the wings, its
+# spine a mountain fold from neck to tail. Without it both wings read as one
+# flat sheet. Each half of the back belongs to its wing, and the wings hinge
+# on the spine, so the back stays closed while they flap.
+BACK_W = P.get('back_w', 0.11)    # half-width of the back at its widest
+BACK_H = P.get('back_h', 0.075)   # spine height above the wing roots
+SPINE = V(0, 0, BACK_H)
 for name, s in (('wing_L', 1), ('wing_R', -1)):
     tip = V(SWEEP, s * WING_LEN * math.cos(DIHEDRAL), WING_LEN * math.sin(DIHEDRAL))
-    c0 = V(0, 0, CREASE)
-    make(name, [(RF, tip, c0), (c0, tip, RB)])
+    eave = V(0, s * BACK_W, 0)
+    make(name, [(RF, eave, SPINE), (eave, RB, SPINE),     # half of the back
+                (RF, tip, eave), (eave, tip, RB)])        # wing, creased along eave-tip
 
 # ---------------------------------------------------------- centre & fit
 objs = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -160,10 +167,10 @@ for o in objs:
     o.location -= c
 # Pivots for the web animation (exported as empty nodes):
 #  pivot_neck  - the neck turns toward the pointer around here
-#  pivot_hinge - the wings flap around the hinge line through here
+#  pivot_hinge - the wings flap around the spine line (along x) through here
 #  pivot_tail  - the tail's reverse fold turns around here
 #  pivot_head  - the head's reverse fold turns around here
-for name, p in (('pivot_neck', n_mid), ('pivot_hinge', lerp(RF, RB, 0.5)),
+for name, p in (('pivot_neck', n_mid), ('pivot_hinge', SPINE),
                 ('pivot_tail', t_mid), ('pivot_head', k_mid)):
     e = bpy.data.objects.new(name, None)
     e.location = p - c

@@ -15,6 +15,9 @@ import {
   NeutralToneMapping, SRGBColorSpace, Clock, MathUtils, EquirectangularReflectionMapping, Matrix4
 } from 'three';
 // crane.json is exported by design/crane/build_crane.py --json.
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import model from './crane.json';
 import fit from '../../design/crane/fit.json';
 
@@ -193,7 +196,7 @@ function init() {
   };
   const violet = C.deep.clone().lerp(C.mid, 0.45);
   const RAMP = {
-    wing: [C.mid, C.mid, C.lit, C.gold],
+    wing: [C.mid.clone().lerp(C.deep, 0.3), C.mid, C.lit, C.gold],   // deeper berry on the back
     body: [C.mid, violet],
     neck: [C.deep, C.deep.clone().lerp(C.cyan, 0.55), C.cyan],
     tail: [C.deep, C.deep.clone().lerp(C.cyan, 0.55), C.cyan],
@@ -235,6 +238,9 @@ function init() {
     envMapIntensity: 1.1,
     flatShading: true,
     side: DoubleSide,
+    polygonOffset: true,        // push faces back so the crease lines win the depth test
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   // Dyed paper glows a little in its own colour, so facets turned away from
   // the light stay saturated instead of sinking into grey-brown.
@@ -247,6 +253,51 @@ function init() {
   rig.add(crane);
   crane.quaternion.copy(baseQ);
   scene.add(rig);
+
+  // ---------- Creases ----------
+  // Every sharp edge of the rest model (folds, the spine, the paper's cut
+  // edges) gets a thin pale line: the white core of dyed paper showing where
+  // it bends. Edges are stored as (face, vertex, vertex) so the lines follow
+  // the folding, flapping and the burst for free.
+  const edges = [];
+  {
+    const key = (p) => `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}`;
+    const map = new Map();
+    faces.forEach((f, fi) => {
+      const n = f.p[1].clone().sub(f.p[0]).cross(f.p[2].clone().sub(f.p[0])).normalize();
+      for (let j = 0; j < 3; j++) {
+        const a = key(f.p[j]), b = key(f.p[(j + 1) % 3]);
+        const k = a < b ? a + '|' + b : b + '|' + a;
+        if (!map.has(k)) map.set(k, []);
+        map.get(k).push({ fi, j0: j, j1: (j + 1) % 3, n });
+      }
+    });
+    const COS = Math.cos(MathUtils.degToRad(28));
+    for (const list of map.values()) {
+      const sharp = list.length === 1 || list.some((e) => Math.abs(e.n.dot(list[0].n)) < COS);
+      if (sharp) edges.push(list[0]);
+    }
+  }
+  const creaseGeo = new LineSegmentsGeometry();
+  creaseGeo.setPositions(new Float32Array(edges.length * 6));
+  const creaseMat = new LineMaterial({
+    color: C.paper.clone().lerp(new Color(1, 1, 1), 0.6), linewidth: small ? 1.1 : 1.3,
+    transparent: true, opacity: 0.8, depthWrite: false,
+  });
+  const creases = new LineSegments2(creaseGeo, creaseMat);
+  creases.frustumCulled = false;
+  crane.add(creases);
+  const creaseArr = creaseGeo.attributes.instanceStart.data.array;
+  function updateCreases() {
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i], o = e.fi * 9;
+      for (let c = 0; c < 3; c++) {
+        creaseArr[i * 6 + c] = posArr[o + e.j0 * 3 + c];
+        creaseArr[i * 6 + 3 + c] = posArr[o + e.j1 * 3 + c];
+      }
+    }
+    creaseGeo.attributes.instanceStart.data.needsUpdate = true;
+  }
 
   // Soft coloured contact shadow, so the crane hovers over the page.
   const shadowTex = (() => {
@@ -468,6 +519,7 @@ function init() {
     geo.attributes.position.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+    updateCreases();
 
     // Shards
     if (e > 0) {
@@ -538,11 +590,12 @@ function init() {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    creaseMat.resolution.set(w, h);
     if (!running) frame();
   }
 
   fig.classList.add('is-3d');
-  if (location.search.includes('crane-debug')) window.__crane = { crane, camera, mat, scene, renderer, dust, C, faces, geo, seek(t) { frozen = true; time = t; frame(); }, play() { frozen = false; }, burst() { startBurst(); } };
+  if (location.search.includes('crane-debug')) window.__crane = { creases, edges, crane, camera, mat, scene, renderer, dust, C, faces, geo, seek(t) { frozen = true; time = t; frame(); }, play() { frozen = false; }, burst() { startBurst(); } };
   new ResizeObserver(resize).observe(canvas);
   resize();
   if (reduceMotion) { time = 10; frame(); }
