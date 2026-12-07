@@ -16,11 +16,11 @@
   /* Hero crane only. The one place colour is allowed to be loud:
      a single coloured object on an ink-and-paper page. */
   --crane-ink: #1c1a33;
-  --crane-deep: #2b2a8c;
-  --crane-mid: #d6378f;
-  --crane-lit: #ff7a3c;
-  --crane-gold: #ffd46b;
-  --crane-cyan: #2ec5d6;
+  --crane-deep: #3423c4;
+  --crane-mid: #ff2d87;
+  --crane-lit: #ff5a1f;
+  --crane-gold: #ffc72c;
+  --crane-cyan: #00c9e0;
   --radius: 2px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --max: 1120px;

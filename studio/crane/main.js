@@ -12,7 +12,7 @@ import {
   MeshPhysicalMaterial, MeshBasicMaterial, PlaneGeometry, PMREMGenerator,
   Color, Vector3, Vector2, Quaternion, Euler, Raycaster, DirectionalLight, AmbientLight,
   InstancedMesh, Object3D, Points, PointsMaterial, CanvasTexture, DoubleSide,
-  ACESFilmicToneMapping, SRGBColorSpace, Clock, MathUtils, EquirectangularReflectionMapping, Matrix4
+  NeutralToneMapping, SRGBColorSpace, Clock, MathUtils, EquirectangularReflectionMapping, Matrix4
 } from 'three';
 // crane.json is exported by design/crane/build_crane.py --json.
 import model from './crane.json';
@@ -33,8 +33,10 @@ function init() {
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  // Khronos PBR Neutral keeps saturated paper colours saturated (ACES
+  // pulls hot pinks and oranges toward salmon).
+  renderer.toneMapping = NeutralToneMapping;
+  renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = SRGBColorSpace;
 
   const css = getComputedStyle(document.documentElement);
@@ -176,15 +178,41 @@ function init() {
     tail: [0.35, 0.75], neck: [0.75, 0.75], head: [1.4, 0.45], wing: [1.75, 0.85],
   };
 
-  // One saturated paper colour for the whole crane (the only loud colour on
-  // the page), with a few percent of variation per panel. The pearl coat
-  // adds a gold-to-cyan shift only at grazing angles, so the hue stays put.
+  // Ombré paper, coloured by where each point sits on the crane, so
+  // neighbouring facets share a colour and the form stays readable.
+  // Warm wings against cool neck and tail: hue contrast across the bird,
+  // dark indigo roots against bright tips: value contrast along each part.
+  //   wings       magenta at the hinge -> persimmon -> gold at the tips
+  //   body        magenta -> violet toward the keel
+  //   neck, tail  indigo at the base -> cyan at the tip
+  //   head        persimmon -> gold beak, a warm accent on the cool neck
+  const ramp = (stops, t) => {
+    t = MathUtils.clamp(t, 0, 1) * (stops.length - 1);
+    const i = Math.min(Math.floor(t), stops.length - 2);
+    return stops[i].clone().lerp(stops[i + 1], t - i);
+  };
+  const violet = C.deep.clone().lerp(C.mid, 0.45);
+  const RAMP = {
+    wing: [C.mid, C.mid, C.lit, C.gold],
+    body: [C.mid, violet],
+    neck: [C.deep, C.deep.clone().lerp(C.cyan, 0.55), C.cyan],
+    tail: [C.deep, C.deep.clone().lerp(C.cyan, 0.55), C.cyan],
+    head: [C.lit, C.gold],
+  };
+  const reach = {}; // farthest distance from each part's root, to normalise t
+  const rootOf = { wing: null, body: null, neck: A, tail: T, head: D };
+  const tOf = (part, p) => {
+    if (part === 'wing') return Math.abs(p.z - H.z);
+    if (part === 'body') return H.y - p.y;
+    return p.distanceTo(rootOf[part]);
+  };
+  faces.forEach(f => f.p.forEach(p => { reach[f.part] = Math.max(reach[f.part] || 1e-6, tOf(f.part, p)); }));
   const colors = new Float32Array(F * 9);
-  const base = C.mid.clone().lerp(C.lit, 0.18);
   faces.forEach((f, i) => {
-    const k = 0.94 + ((f.panel * 0.618) % 1) * 0.06;
-    const col = base.clone().multiplyScalar(k);
-    for (let j = 0; j < 3; j++) col.toArray(colors, i * 9 + j * 3);
+    for (let j = 0; j < 3; j++) {
+      const t = tOf(f.part, f.p[j]) / reach[f.part];
+      ramp(RAMP[f.part], t).toArray(colors, i * 9 + j * 3);
+    }
   });
   const geo = new BufferGeometry();
   const posArr = new Float32Array(F * 9);
@@ -196,7 +224,7 @@ function init() {
     vertexColors: true,
     metalness: 0,
     roughness: 0.42,
-    sheen: 0.6,
+    sheen: 0.25,
     sheenRoughness: 0.35,
     sheenColor: C.gold,
     iridescence: 0.7,
@@ -208,6 +236,12 @@ function init() {
     flatShading: true,
     side: DoubleSide,
   });
+  // Dyed paper glows a little in its own colour, so facets turned away from
+  // the light stay saturated instead of sinking into grey-brown.
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * 0.32;');
+  };
   const crane = new Mesh(geo, mat);
   const rig = new Group();      // pointer tilt + float
   rig.add(crane);
@@ -245,7 +279,7 @@ function init() {
   const shardData = [];
   const palette = [C.mid, C.lit, C.gold, C.cyan, C.deep];
   for (let i = 0; i < SHARDS; i++) {
-    shards.setColorAt(i, i % 3 ? base : palette[i % palette.length]);
+    shards.setColorAt(i, palette[i % palette.length]);
     shardData.push({ anchor: v(), dir: v(), r: 0, spin: v(), s: 0, wob: Math.random() * 6.28 });
   }
   rig.add(shards);
