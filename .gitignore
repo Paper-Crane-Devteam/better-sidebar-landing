@@ -5,6 +5,7 @@ node_modules
 doc_build
 dist
 deploy_assets
+studio/crane.js
 .wrangler
 .image-cache
 .kiro/secrets/

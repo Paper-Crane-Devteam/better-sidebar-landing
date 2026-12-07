@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "rspress dev",
-    "build": "rspress build && node scripts/prepare-deploy.mjs",
+    "build": "node scripts/build-crane.mjs && rspress build && node scripts/prepare-deploy.mjs",
+    "crane": "node scripts/build-crane.mjs --watch",
     "preview": "rspress preview",
     "deploy": "node scripts/deploy.mjs",
     "deploy:dry": "node scripts/deploy.mjs --dry-run",
@@ -22,9 +23,11 @@
     "@types/node": "^22.8.1",
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
+    "esbuild": "^0.28.2",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tailwindcss": "^4.2.1",
+    "three": "^0.187.0",
     "wrangler": "^4.98.0"
   }
 }
