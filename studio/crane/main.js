@@ -103,10 +103,9 @@ function init() {
   scene.add(new AmbientLight(C.deep, 0.4));
 
   // ---------- Crane geometry ----------
-  // Proportions follow a real folded crane: a full diamond body, wings as
-  // broad triangles hinged along the whole top of the body and curving
-  // gently down, neck and tail as V-shaped flaps with blunt tips, and a
-  // reverse-folded head. Crane faces -x, wings spread along ±z, y is up.
+  // A plain folded paper crane: a diamond body, flat triangular wings
+  // hinged along the top of the body, and neck and tail as V-shaped flaps
+  // that taper to a point. Crane faces -x, wings spread along ±z, y is up.
   const v = (x, y, z) => new Vector3(x, y, z);
   const lerp = (a, b, t) => a.clone().lerp(b, t);
   const Fb = v(-0.5, -0.24, 0);   // front point of the body (neck root)
@@ -114,16 +113,12 @@ function init() {
   const RF = v(-0.36, 0.0, 0);    // front end of the wing hinge
   const RB = v(0.36, 0.0, 0);     // back end of the wing hinge
   const K = v(0, -0.56, 0);       // keel
-  // neck: from the front body point up and forward
+  // neck and tail: from the body points up and outward, each to one tip
   const NP = lerp(Fb, RF, 0.62);
-  const Nt0 = v(-0.92, 0.6, 0), Nt1 = v(-0.86, 0.66, 0);   // blunt top of the neck
-  const Hp = lerp(lerp(Fb, Nt0, 0.86), lerp(NP, Nt1, 0.86), 0.5); // head pivot
-  const H = v(-1.1, 0.5, 0);      // beak
-  // tail: from the back body point up and back
+  const Nt = v(-0.92, 0.7, 0);
   const TP = lerp(Bb, RB, 0.62);
-  const Tt0 = v(0.86, 0.74, 0), Tt1 = v(0.8, 0.8, 0);
+  const Tt = v(0.92, 0.7, 0);
   const A = Fb.clone();           // pivot for the neck's look-at
-  const N = Hp.clone();           // pivot for the head's nod
 
   const faces = []; // { p: [Vector3 x3], part, side, inset }
   let panel = 0;
@@ -134,47 +129,20 @@ function init() {
     add('body', s, Fb, RF, S); add('body', s, RF, RB, S); add('body', s, RB, Bb, S);
     add('body', s, Bb, K, S); add('body', s, K, Fb, S);
 
-    // Neck: two faces per side meeting on a ridge that stands off the
-    // centre plane, so it reads as a folded flap, not a blade.
-    const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.12 * s));
-    const nrTop = lerp(Nt0, Nt1, 0.5).add(v(0, 0, 0.035 * s));
-    const n0 = lerp(Fb, Nt0, 0.86), n1 = lerp(NP, Nt1, 0.86), nr1 = lerp(nr, nrTop, 0.86);
+    // Neck and tail: two faces per side meeting on a ridge that stands off
+    // the centre plane, so each reads as a folded flap, not a blade.
     { const a = panel++, b = panel++;
-      add('neck', s, Fb, nr, n0, 0.012, a); add('neck', s, nr, nr1, n0, 0.012, a);
-      add('neck', s, nr, NP, n1, 0.012, b); add('neck', s, nr, n1, nr1, 0.012, b); }
-    // Head: reverse fold at the top of the neck, ending in the beak.
-    const hr = lerp(n0, n1, 0.5).add(v(0, 0.02, 0.05 * s));
-    add('head', s, n0, hr, H, 0.008); add('head', s, hr, n1, H, 0.008);
-    add('head', s, n0, Nt0, hr, 0.008); add('head', s, hr, Nt0, Nt1, 0.008);
-
-    // Tail
-    const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.12 * s));
-    const trTop = lerp(Tt0, Tt1, 0.5).add(v(0, 0, 0.035 * s));
+      const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.11 * s));
+      add('neck', s, Fb, nr, Nt, 0.012, a); add('neck', s, nr, NP, Nt, 0.012, b); }
     { const a = panel++, b = panel++;
-      add('tail', s, Bb, Tt0, tr, 0.012, a); add('tail', s, tr, Tt0, trTop, 0.012, a);
-      add('tail', s, tr, Tt1, TP, 0.012, b); add('tail', s, tr, trTop, Tt1, 0.012, b); }
-    add('tail', s, Tt0, Tt1, trTop, 0.006);
+      const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.11 * s));
+      add('tail', s, Bb, Tt, tr, 0.012, a); add('tail', s, tr, Tt, TP, 0.012, b); }
 
-    // Wing: a broad triangle on the full hinge RF-RB, with a centre
-    // crease, split into spans that bend down and lift at the tip so the
-    // light rolls across it.
-    const W = v(0.08, 0.32, 1.12 * s);
-    const hingeMid = lerp(RF, RB, 0.5).add(v(0, 0.05, 0));
-    const SPANS = 4;
-    const at = (edge, u) => {
-      const p = edge === 'f' ? lerp(RF, W, u) : edge === 'b' ? lerp(RB, W, u) : lerp(hingeMid, W, u);
-      p.y += -0.09 * Math.sin(Math.PI * u * 0.9) + (edge === 'c' ? 0.05 * (1 - u) : 0);
-      return p;
-    };
-    // Front and back half of the wing are one panel each; only the hinge
-    // and the centre crease show a gap.
-    const front = panel++, back = panel++;
-    for (let i = 0; i < SPANS; i++) {
-      const u0 = i / SPANS, u1 = (i + 1) / SPANS;
-      const f0 = at('f', u0), f1 = at('f', u1), c0 = at('c', u0), c1 = at('c', u1), b0 = at('b', u0), b1 = at('b', u1);
-      add('wing', s, f0, f1, c0, 0, front); add('wing', s, c0, f1, c1, 0, front);
-      add('wing', s, c0, c1, b0, 0, back); add('wing', s, b0, c1, b1, 0, back);
-    }
+    // Wing: one flat triangle on the full hinge RF-RB, split by a centre
+    // crease into a front and a back panel.
+    const W = v(0.08, 0.12, 1.12 * s);
+    const C0 = lerp(RF, RB, 0.5).add(v(0, 0.04, 0));
+    add('wing', s, RF, W, C0, 0.008); add('wing', s, C0, W, RB, 0.008);
   }
   for (let i = faces.length - 1; i >= 0; i--) {
     const [a, b, c] = faces[i].p;
@@ -188,7 +156,7 @@ function init() {
     let r = 0;
     faces.forEach(f => f.p.forEach(p => { r = Math.max(r, p.distanceTo(c)); }));
     faces.forEach(f => f.p.forEach(p => p.sub(c).divideScalar(r)));
-    A.sub(c).divideScalar(r); N.sub(c).divideScalar(r);
+    A.sub(c).divideScalar(r);
   }
   const F = faces.length;
   faces.forEach((f, i) => {
@@ -394,7 +362,7 @@ function init() {
   let frozen = false;
   const BURST = 2.8;
 
-  const tmp = v(), tmp2 = v(), q = new Quaternion(), qLook = new Quaternion(), qHead = new Quaternion();
+  const tmp = v(), tmp2 = v(), q = new Quaternion(), qLook = new Quaternion();
   const AX_Y = v(0, 1, 0), AX_Z = v(0, 0, 1);
   const out = [v(), v(), v()];
   const dummy = new Object3D();
@@ -450,7 +418,6 @@ function init() {
 
     qLook.setFromAxisAngle(AX_Y, -look.yaw * look.w * 0.6)
       .multiply(q.setFromAxisAngle(AX_Z, look.pitch * look.w * 0.5));
-    qHead.setFromAxisAngle(AX_Z, look.pitch * look.w * 0.35 - live * Math.sin(time * 2.2 + 0.6) * 0.04);
 
     const bt = burstAt >= 0 ? time - burstAt : -1;
     if (bt > BURST) burstAt = -1;
@@ -467,13 +434,7 @@ function init() {
           p.y += az * Math.sin(flap);
           p.z *= Math.cos(flap);
         }
-        if (f.part === 'neck' || f.part === 'head') {
-          p.sub(A).applyQuaternion(qLook).add(A);
-          if (f.part === 'head') {
-            tmp.copy(N).sub(A).applyQuaternion(qLook).add(A);
-            p.sub(tmp).applyQuaternion(qHead).add(tmp);
-          }
-        }
+        if (f.part === 'neck') p.sub(A).applyQuaternion(qLook).add(A);
       }
       // Burst: each facet flies out, spins on its own axis, and the whole
       // swarm circles once around the vertical before folding back.
