@@ -1,6 +1,8 @@
 // Hero crane for the Paper Crane Dev studio home.
 // Bundled by scripts/build-crane.mjs into studio/crane.js.
 //
+// The crane model is built in Blender (design/crane/build_crane.py) with
+// proportions fitted to the brand mark, and embedded as a GLB.
 // A low-poly origami crane made of dark iridescent metal on a paper page.
 // It folds itself out of a flat square, then hovers and flaps; it turns its
 // head toward the pointer; a click shatters it into shards that circle once
@@ -10,8 +12,11 @@ import {
   MeshPhysicalMaterial, MeshBasicMaterial, PlaneGeometry, PMREMGenerator,
   Color, Vector3, Vector2, Quaternion, Euler, Raycaster, DirectionalLight, AmbientLight,
   InstancedMesh, Object3D, Points, PointsMaterial, CanvasTexture, DoubleSide,
-  ACESFilmicToneMapping, SRGBColorSpace, Clock, MathUtils, EquirectangularReflectionMapping
+  ACESFilmicToneMapping, SRGBColorSpace, Clock, MathUtils, EquirectangularReflectionMapping, Matrix4
 } from 'three';
+// crane.json is exported by design/crane/build_crane.py --json.
+import model from './crane.json';
+import fit from '../../design/crane/fit.json';
 
 const fig = document.querySelector('.hero-mark');
 if (fig) init();
@@ -103,55 +108,18 @@ function init() {
   scene.add(new AmbientLight(C.deep, 0.4));
 
   // ---------- Crane geometry ----------
-  // Modelled on the brand mark and on a traditionally folded crane:
-  //  - neck and tail are thin points rising from the body; the tail is a
-  //    little taller and more upright than the neck
-  //  - the head is a small inside-reverse fold at the top of the neck,
-  //    pointing forward and down. It is the one cue that tells front from
-  //    back, so it must stay, but small and in line with the neck
-  //  - each wing is one flat triangle hinged on the top of the body, with a
-  //    centre crease
-  // Crane faces -x, wings spread along ±z, y is up.
+  // Triangles from the Blender model, in Y-up space: crane faces -x, wings
+  // spread along ±z, y is up. Paper thickness and bevelled edges are in the
+  // mesh, so creases catch light without drawn gaps.
   const v = (x, y, z) => new Vector3(x, y, z);
-  const lerp = (a, b, t) => a.clone().lerp(b, t);
-  const Fb = v(-0.46, -0.2, 0);   // front point of the body (neck root)
-  const Bb = v(0.46, -0.2, 0);    // back point of the body (tail root)
-  const RF = v(-0.24, 0.06, 0);   // front end of the wing hinge
-  const RB = v(0.24, 0.06, 0);    // back end of the wing hinge
-  const K = v(0, -0.46, 0);       // keel
-  const NP = lerp(Fb, RF, 0.55);  // upper edge of the neck root
-  const TP = lerp(Bb, RB, 0.55);  // upper edge of the tail root
-  const Nk = v(-0.8, 0.74, 0);    // top of the neck, where the head folds
-  const NkB = v(-0.75, 0.7, 0);   // back edge of the neck at the fold
-  const H = v(-1.02, 0.6, 0);     // beak
-  const Tt = v(0.74, 1.02, 0);    // tail tip
-  const A = Fb.clone();           // pivot for the neck's look-at
-
-  const faces = []; // { p: [Vector3 x3], part, side, inset, panel }
-  let panel = 0;
-  const add = (part, side, a, b, c, inset = 0.014, pid = panel++) =>
-    faces.push({ p: [a.clone(), b.clone(), c.clone()], part, side, inset, panel: pid });
-  for (const s of [1, -1]) {
-    // Body: an inflated diamond.
-    const S = v(0, -0.14, 0.2 * s);
-    add('body', s, Fb, RF, S); add('body', s, RF, RB, S); add('body', s, RB, Bb, S);
-    add('body', s, Bb, K, S); add('body', s, K, Fb, S);
-    // Neck: a narrow two-layer flap; a slight ridge gives it a lit and a
-    // shaded side.
-    const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.07 * s));
-    const nrTop = lerp(Nk, NkB, 0.5).add(v(0, 0, 0.02 * s));
-    add('neck', s, Fb, nrTop, Nk); add('neck', s, Fb, nr, nrTop, 0.014, panel - 1);
-    add('neck', s, nr, NP, NkB); add('neck', s, nr, NkB, nrTop, 0.014, panel - 1);
-    // Head: the reverse fold.
-    const hr = lerp(Nk, NkB, 0.5).add(v(0, 0, 0.025 * s));
-    add('neck', s, Nk, hr, H, 0.008); add('neck', s, hr, NkB, H, 0.008, panel - 1);
-    // Tail: same flap, ending in a single point.
-    const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.07 * s));
-    add('tail', s, Bb, Tt, tr); add('tail', s, tr, Tt, TP);
-    // Wing: flat, tip slightly back and a touch above the hinge.
-    const W = v(0.18, 0.14, 1.08 * s);
-    const C0 = lerp(RF, RB, 0.5).add(v(0, 0.035, 0));
-    add('wing', s, RF, W, C0, 0.008); add('wing', s, C0, W, RB, 0.008);
+  const faces = []; // { p: [Vector3 x3], part, panel, inset }
+  const A = v(...model.pivots.pivot_neck), H = v(...model.pivots.pivot_hinge);
+  for (const [name, pa] of Object.entries(model.parts)) {
+    const part = name.startsWith('wing') ? 'wing' : name;
+    const panel = faces.length;
+    for (let i = 0; i < pa.length; i += 9) {
+      faces.push({ p: [0, 3, 6].map((j) => v(pa[i + j], pa[i + j + 1], pa[i + j + 2])), part, panel, inset: 0 });
+    }
   }
   for (let i = faces.length - 1; i >= 0; i--) {
     const [a, b, c] = faces[i].p;
@@ -166,6 +134,7 @@ function init() {
     faces.forEach(f => f.p.forEach(p => { r = Math.max(r, p.distanceTo(c)); }));
     faces.forEach(f => f.p.forEach(p => p.sub(c).divideScalar(r)));
     A.sub(c).divideScalar(r);
+    H.sub(c).divideScalar(r);
   }
   const F = faces.length;
   faces.forEach((f, i) => {
@@ -178,8 +147,12 @@ function init() {
 
   // Base orientation of the crane inside the scene.
   // Matches the brand mark: head on the left, tail rising behind on the right.
-  const BASE = new Euler(0.35, 0.6, 0, 'XYZ');
-  const baseQ = new Quaternion().setFromEuler(BASE);
+  // Azimuth comes from the fit to the mark (design/crane/fit.json). The fit's
+  // elevation is nearly level, which in 3D hides the far wing behind the
+  // body; the mark is drawn with both wings laid open, so look down a bit.
+  const az = MathUtils.degToRad(fit.params.az + 5), el = MathUtils.degToRad(24);
+  const camDir = v(-Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  const baseQ = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(camDir, v(0, 0, 0), v(0, 1, 0))).invert();
   const invBaseQ = baseQ.clone().invert();
 
   // ---------- Flat sheet: a square creased into a fan of N triangles ----------
@@ -440,9 +413,11 @@ function init() {
       for (let j = 0; j < 3; j++) {
         const p = out[j].copy(f.p[j]);
         if (f.part === 'wing') {
-          const az = Math.abs(p.z);
-          p.y += az * Math.sin(flap);
-          p.z *= Math.cos(flap);
+          // Rotate about the hinge line (along x through H), each wing upward.
+          const s = Math.sign(p.z - H.z) || 1, dz = (p.z - H.z) * s, dy = p.y - H.y;
+          const cf = Math.cos(flap), sf = Math.sin(flap);
+          p.y = H.y + dy * cf + dz * sf;
+          p.z = H.z + s * (dz * cf - dy * sf);
         }
         if (f.part === 'neck') p.sub(A).applyQuaternion(qLook).add(A);
       }
@@ -465,13 +440,7 @@ function init() {
           out[j].add(tmp).multiplyScalar(0.6 + 0.4 * intro);
         }
       }
-      // Hairline gap at every crease: shrink each facet toward its centroid.
-      tmp.copy(out[0]).add(out[1]).add(out[2]).divideScalar(3);
-      for (let j = 0; j < 3; j++) {
-        const d = out[j].distanceTo(tmp) || 1;
-        out[j].lerp(tmp, Math.min(f.inset / d, 0.4));
-        out[j].toArray(posArr, i * 9 + j * 3);
-      }
+      for (let j = 0; j < 3; j++) out[j].toArray(posArr, i * 9 + j * 3);
     }
     // It starts as plain paper and turns to metal as the last folds land.
     const m = reduceMotion ? 1 : ease((time - 1.3) / 1.4);
