@@ -103,45 +103,54 @@ function init() {
   scene.add(new AmbientLight(C.deep, 0.4));
 
   // ---------- Crane geometry ----------
-  // A plain folded paper crane: a diamond body, flat triangular wings
-  // hinged along the top of the body, and neck and tail as V-shaped flaps
-  // that taper to a point. Crane faces -x, wings spread along ±z, y is up.
+  // Modelled on the brand mark and on a traditionally folded crane:
+  //  - neck and tail are thin points rising from the body; the tail is a
+  //    little taller and more upright than the neck
+  //  - the head is a small inside-reverse fold at the top of the neck,
+  //    pointing forward and down. It is the one cue that tells front from
+  //    back, so it must stay, but small and in line with the neck
+  //  - each wing is one flat triangle hinged on the top of the body, with a
+  //    centre crease
+  // Crane faces -x, wings spread along ±z, y is up.
   const v = (x, y, z) => new Vector3(x, y, z);
   const lerp = (a, b, t) => a.clone().lerp(b, t);
-  const Fb = v(-0.5, -0.24, 0);   // front point of the body (neck root)
-  const Bb = v(0.5, -0.24, 0);    // back point of the body (tail root)
-  const RF = v(-0.36, 0.0, 0);    // front end of the wing hinge
-  const RB = v(0.36, 0.0, 0);     // back end of the wing hinge
-  const K = v(0, -0.56, 0);       // keel
-  // neck and tail: from the body points up and outward, each to one tip
-  const NP = lerp(Fb, RF, 0.62);
-  const Nt = v(-0.92, 0.7, 0);
-  const TP = lerp(Bb, RB, 0.62);
-  const Tt = v(0.92, 0.7, 0);
+  const Fb = v(-0.46, -0.2, 0);   // front point of the body (neck root)
+  const Bb = v(0.46, -0.2, 0);    // back point of the body (tail root)
+  const RF = v(-0.24, 0.06, 0);   // front end of the wing hinge
+  const RB = v(0.24, 0.06, 0);    // back end of the wing hinge
+  const K = v(0, -0.46, 0);       // keel
+  const NP = lerp(Fb, RF, 0.55);  // upper edge of the neck root
+  const TP = lerp(Bb, RB, 0.55);  // upper edge of the tail root
+  const Nk = v(-0.8, 0.74, 0);    // top of the neck, where the head folds
+  const NkB = v(-0.75, 0.7, 0);   // back edge of the neck at the fold
+  const H = v(-1.02, 0.6, 0);     // beak
+  const Tt = v(0.74, 1.02, 0);    // tail tip
   const A = Fb.clone();           // pivot for the neck's look-at
 
-  const faces = []; // { p: [Vector3 x3], part, side, inset }
+  const faces = []; // { p: [Vector3 x3], part, side, inset, panel }
   let panel = 0;
-  const add = (part, side, a, b, c, inset = 0.016, pid = panel++) =>
+  const add = (part, side, a, b, c, inset = 0.014, pid = panel++) =>
     faces.push({ p: [a.clone(), b.clone(), c.clone()], part, side, inset, panel: pid });
   for (const s of [1, -1]) {
-    const S = v(0, -0.2, 0.3 * s);        // side of the body
+    // Body: an inflated diamond.
+    const S = v(0, -0.14, 0.2 * s);
     add('body', s, Fb, RF, S); add('body', s, RF, RB, S); add('body', s, RB, Bb, S);
     add('body', s, Bb, K, S); add('body', s, K, Fb, S);
-
-    // Neck and tail: two faces per side meeting on a ridge that stands off
-    // the centre plane, so each reads as a folded flap, not a blade.
-    { const a = panel++, b = panel++;
-      const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.11 * s));
-      add('neck', s, Fb, nr, Nt, 0.012, a); add('neck', s, nr, NP, Nt, 0.012, b); }
-    { const a = panel++, b = panel++;
-      const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.11 * s));
-      add('tail', s, Bb, Tt, tr, 0.012, a); add('tail', s, tr, Tt, TP, 0.012, b); }
-
-    // Wing: one flat triangle on the full hinge RF-RB, split by a centre
-    // crease into a front and a back panel.
-    const W = v(0.08, 0.12, 1.12 * s);
-    const C0 = lerp(RF, RB, 0.5).add(v(0, 0.04, 0));
+    // Neck: a narrow two-layer flap; a slight ridge gives it a lit and a
+    // shaded side.
+    const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.07 * s));
+    const nrTop = lerp(Nk, NkB, 0.5).add(v(0, 0, 0.02 * s));
+    add('neck', s, Fb, nrTop, Nk); add('neck', s, Fb, nr, nrTop, 0.014, panel - 1);
+    add('neck', s, nr, NP, NkB); add('neck', s, nr, NkB, nrTop, 0.014, panel - 1);
+    // Head: the reverse fold.
+    const hr = lerp(Nk, NkB, 0.5).add(v(0, 0, 0.025 * s));
+    add('neck', s, Nk, hr, H, 0.008); add('neck', s, hr, NkB, H, 0.008, panel - 1);
+    // Tail: same flap, ending in a single point.
+    const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.07 * s));
+    add('tail', s, Bb, Tt, tr); add('tail', s, tr, Tt, TP);
+    // Wing: flat, tip slightly back and a touch above the hinge.
+    const W = v(0.18, 0.14, 1.08 * s);
+    const C0 = lerp(RF, RB, 0.5).add(v(0, 0.035, 0));
     add('wing', s, RF, W, C0, 0.008); add('wing', s, C0, W, RB, 0.008);
   }
   for (let i = faces.length - 1; i >= 0; i--) {
@@ -168,7 +177,8 @@ function init() {
   });
 
   // Base orientation of the crane inside the scene.
-  const BASE = new Euler(0.7, -0.95, 0.1, 'XYZ');
+  // Matches the brand mark: head on the left, tail rising behind on the right.
+  const BASE = new Euler(0.35, 0.6, 0, 'XYZ');
   const baseQ = new Quaternion().setFromEuler(BASE);
   const invBaseQ = baseQ.clone().invert();
 
@@ -214,15 +224,15 @@ function init() {
     });
   }
 
-  // Per-facet tint: dark ink pulled toward one palette colour, so the
-  // facets read as different pieces of coloured metal.
-  const tints = [C.deep, C.mid, C.lit, C.cyan, C.gold, C.mid, C.deep];
+  // One base colour for the whole crane, with a few percent of variation.
+  // All hue comes from the reflected environment, so facets that face the
+  // same way share a colour and the form stays readable.
   const colors = new Float32Array(F * 9);
   faces.forEach((f, i) => {
-    const col = C.ink.clone().lerp(tints[f.panel % tints.length], 0.5).lerp(new Color(1, 1, 1), 0.72);
+    const k = 0.9 + ((f.panel * 0.618) % 1) * 0.1;
+    const col = C.ink.clone().lerp(new Color(1, 1, 1), 0.86).multiplyScalar(k);
     for (let j = 0; j < 3; j++) col.toArray(colors, i * 9 + j * 3);
   });
-
   const geo = new BufferGeometry();
   const posArr = new Float32Array(F * 9);
   geo.setAttribute('position', new BufferAttribute(posArr, 3));
