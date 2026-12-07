@@ -62,9 +62,8 @@ function init() {
   camera.position.set(0, 0, 5.8);
 
   // ---------- Environment: a painted sky of the palette ----------
-  // The crane is dark mirror-like metal; what you see on each facet is this
-  // environment reflected, plus thin-film iridescence. Hue sweeps around the
-  // horizon, so every facet catches a different colour as the crane turns.
+  // Seen only in the pearl coat's reflections: a soft glint of the palette
+  // on facets that turn toward it, while the paper colour itself stays put.
   {
     const W = 1024, Hh = 512;
     const c = document.createElement('canvas');
@@ -113,7 +112,8 @@ function init() {
   // mesh, so creases catch light without drawn gaps.
   const v = (x, y, z) => new Vector3(x, y, z);
   const faces = []; // { p: [Vector3 x3], part, panel, inset }
-  const A = v(...model.pivots.pivot_neck), H = v(...model.pivots.pivot_hinge);
+  const pv = model.pivots;
+  const A = v(...pv.pivot_neck), H = v(...pv.pivot_hinge), T = v(...pv.pivot_tail), D = v(...pv.pivot_head);
   for (const [name, pa] of Object.entries(model.parts)) {
     const part = name.startsWith('wing') ? 'wing' : name;
     const panel = faces.length;
@@ -133,8 +133,7 @@ function init() {
     let r = 0;
     faces.forEach(f => f.p.forEach(p => { r = Math.max(r, p.distanceTo(c)); }));
     faces.forEach(f => f.p.forEach(p => p.sub(c).divideScalar(r)));
-    A.sub(c).divideScalar(r);
-    H.sub(c).divideScalar(r);
+    [A, H, T, D].forEach(p => p.sub(c).divideScalar(r));
   }
   const F = faces.length;
   faces.forEach((f, i) => {
@@ -153,57 +152,38 @@ function init() {
   const az = MathUtils.degToRad(fit.params.az + 5), el = MathUtils.degToRad(24);
   const camDir = v(-Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   const baseQ = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(camDir, v(0, 0, 0), v(0, 1, 0))).invert();
-  const invBaseQ = baseQ.clone().invert();
 
-  // ---------- Flat sheet: a square creased into a fan of N triangles ----------
-  // Every facet of the crane starts as one wedge of this square, so the
-  // opening reads as one sheet folding into a crane.
-  {
-    const SIDE = 1.5;
-    const counts = [Math.ceil(F / 4), Math.floor(F / 4), Math.ceil(F / 4), F - 2 * Math.ceil(F / 4) - Math.floor(F / 4)];
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    const ring = [];
-    for (let k = 0; k < 4; k++) {
-      const [x0, y0] = corners[k], [x1, y1] = corners[(k + 1) % 4];
-      for (let j = 0; j < counts[k]; j++) {
-        const t = j / counts[k];
-        ring.push(v((x0 + (x1 - x0) * t) * SIDE / 2, (y0 + (y1 - y0) * t) * SIDE / 2, 0));
-      }
-    }
-    // Sheet in world space faces the camera; store it in crane-local space.
-    const toLocal = (p) => p.clone().applyQuaternion(invBaseQ);
-    const wedges = ring.map((p, i) => {
-      const q = ring[(i + 1) % ring.length];
-      const ang = Math.atan2((p.y + q.y) / 2, (p.x + q.x) / 2);
-      return { pts: [v(0, 0, 0), p, q], ang };
-    }).sort((a, b) => a.ang - b.ang);
-    // Match facets to wedges by angle on the screen, so neighbours stay neighbours.
-    const order = faces.map((f, i) => {
-      const s = f.c.clone().applyQuaternion(baseQ);
-      return { i, ang: Math.atan2(s.y, s.x) };
-    }).sort((a, b) => a.ang - b.ang);
-    order.forEach((o, k) => {
-      const f = faces[o.i];
-      const w = wedges[k];
-      // The crane vertex nearest the crane's centre lands on the sheet's centre.
-      let ci = 0;
-      f.p.forEach((p, j) => { if (p.length() < f.p[ci].length()) ci = j; });
-      const others = [0, 1, 2].filter(j => j !== ci);
-      f.sheet = [];
-      f.sheet[ci] = toLocal(w.pts[0]);
-      f.sheet[others[0]] = toLocal(w.pts[1]);
-      f.sheet[others[1]] = toLocal(w.pts[2]);
-      f.delay = 0.55 + (f.c.length()) * 0.55 + k * 0.012;
-    });
-  }
+  // ---------- Fold intro: the last steps of folding a real crane ----------
+  // It starts as a bird base: wings standing up together, neck and tail
+  // hanging below. Then, as you would fold one: reverse-fold the tail up,
+  // reverse-fold the neck up, reverse-fold the head, fold the wings down.
+  // Each part turns rigidly about its own fold line, so it reads as paper.
+  const dirAng = (part, P) => {
+    let far = null, d = -1;
+    faces.forEach(f => { if (f.part === part) f.p.forEach(p => { const k = p.distanceTo(P); if (k > d) { d = k; far = p; } }); });
+    return Math.atan2(far.y - P.y, far.x - P.x);
+  };
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const deg = MathUtils.degToRad;
+  const neckRest = dirAng('neck', A), tailRest = dirAng('tail', T), headRest = dirAng('head', D);
+  // Down, leaning in, so the bird base reads as one narrow diamond. The neck
+  // swings down through the front, the tail through the back.
+  const NECK_OPEN = deg(-80) - neckRest + Math.PI * 2 * (deg(-80) - neckRest < 0 ? 1 : 0);
+  const TAIL_OPEN = deg(-100) - tailRest - Math.PI * 2 * (deg(-100) - tailRest > 0 ? 1 : 0);
+  const HEAD_OPEN = wrap(neckRest - headRest);   // head straight in line with the neck
+  const WING_OPEN = deg(98);                      // wings up, a little apart
+  const STEPS = {                                 // [start, duration] in seconds
+    tail: [0.35, 0.75], neck: [0.75, 0.75], head: [1.4, 0.45], wing: [1.75, 0.85],
+  };
 
-  // One base colour for the whole crane, with a few percent of variation.
-  // All hue comes from the reflected environment, so facets that face the
-  // same way share a colour and the form stays readable.
+  // One saturated paper colour for the whole crane (the only loud colour on
+  // the page), with a few percent of variation per panel. The pearl coat
+  // adds a gold-to-cyan shift only at grazing angles, so the hue stays put.
   const colors = new Float32Array(F * 9);
+  const base = C.mid.clone().lerp(C.lit, 0.18);
   faces.forEach((f, i) => {
-    const k = 0.9 + ((f.panel * 0.618) % 1) * 0.1;
-    const col = C.ink.clone().lerp(new Color(1, 1, 1), 0.86).multiplyScalar(k);
+    const k = 0.94 + ((f.panel * 0.618) % 1) * 0.06;
+    const col = base.clone().multiplyScalar(k);
     for (let j = 0; j < 3; j++) col.toArray(colors, i * 9 + j * 3);
   });
   const geo = new BufferGeometry();
@@ -214,14 +194,17 @@ function init() {
   const mat = new MeshPhysicalMaterial({
     color: 0xffffff,
     vertexColors: true,
-    metalness: 1,
-    roughness: 0.1,
-    iridescence: 0.35,
-    iridescenceIOR: 1.5,
-    iridescenceThicknessRange: [300, 650],
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 2.2,
+    metalness: 0,
+    roughness: 0.42,
+    sheen: 0.6,
+    sheenRoughness: 0.35,
+    sheenColor: C.gold,
+    iridescence: 0.7,
+    iridescenceIOR: 1.35,
+    iridescenceThicknessRange: [260, 520],
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 1.1,
     flatShading: true,
     side: DoubleSide,
   });
@@ -254,15 +237,15 @@ function init() {
   shardGeo.setAttribute('position', new BufferAttribute(new Float32Array([0, 0.06, 0, -0.04, -0.03, 0, 0.05, -0.035, 0]), 3));
   shardGeo.computeVertexNormals();
   const shardMat = new MeshPhysicalMaterial({
-    color: 0xffffff, metalness: 1, roughness: 0.12, iridescence: 0.5, iridescenceIOR: 1.7,
-    iridescenceThicknessRange: [180, 820], envMapIntensity: 1.8, side: DoubleSide, flatShading: true,
+    color: 0xffffff, metalness: 0, roughness: 0.4, sheen: 0.6, sheenColor: C.gold,
+    iridescence: 0.7, iridescenceIOR: 1.35, iridescenceThicknessRange: [260, 520], envMapIntensity: 1.1, side: DoubleSide, flatShading: true,
   });
   const shards = new InstancedMesh(shardGeo, shardMat, SHARDS);
   shards.visible = false;
   const shardData = [];
   const palette = [C.mid, C.lit, C.gold, C.cyan, C.deep];
   for (let i = 0; i < SHARDS; i++) {
-    shards.setColorAt(i, new Color(1, 1, 1).lerp(palette[i % palette.length], 0.45));
+    shards.setColorAt(i, i % 3 ? base : palette[i % palette.length]);
     shardData.push({ anchor: v(), dir: v(), r: 0, spin: v(), s: 0, wob: Math.random() * 6.28 });
   }
   rig.add(shards);
@@ -340,7 +323,7 @@ function init() {
   // ---------- Timeline ----------
   const clock = new Clock();
   let time = 0;
-  const FOLD_END = reduceMotion ? 0 : 2.9;
+  const FOLD_END = reduceMotion ? 0 : 2.7;
   let burstAt = -1;
   let frozen = false;
   const BURST = 2.8;
@@ -352,6 +335,15 @@ function init() {
 
   function ease(t) { t = MathUtils.clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function easeOut(t) { t = MathUtils.clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  function easeBack(t) { t = MathUtils.clamp(t, 0, 1); const c = 1.4; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+  // How far each part still is from its rest pose: 1 = bird base, 0 = crane.
+  const left = (k, fn = ease) => reduceMotion ? 0 : 1 - fn((time - STEPS[k][0]) / STEPS[k][1]);
+  function turnZ(p, P, a) {
+    if (!a) return;
+    const c = Math.cos(a), sn = Math.sin(a), dx = p.x - P.x, dy = p.y - P.y;
+    p.x = P.x + dx * c - dy * sn;
+    p.y = P.y + dx * sn + dy * c;
+  }
 
   function burstEnvelope(t) {
     // 0 → 1 fast, hold while circling, 1 → 0 as it refolds
@@ -385,7 +377,7 @@ function init() {
     // cursor, more strongly the closer the cursor is.
     tilt.x += ((pointer.ny * 0.14) - tilt.x) * k;
     tilt.y += ((pointer.nx * 0.32) - tilt.y) * k;
-    rig.rotation.set(tilt.x, tilt.y, 0);
+    rig.rotation.set(tilt.x, tilt.y - (reduceMotion ? 0 : 0.7 * (1 - ease(time / 2.6))), 0);
     const r = canvas.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const dist = Math.hypot(pointer.x - cx, pointer.y - cy) / (r.width * 0.6);
@@ -406,7 +398,9 @@ function init() {
     if (bt > BURST) burstAt = -1;
     const e = burstAt >= 0 ? burstEnvelope(bt) : 0;
     const orbit = burstAt >= 0 ? ease(bt / BURST) * Math.PI * 2 : 0;
-    const intro = reduceMotion ? 1 : easeOut(time / 0.5);
+    const intro = reduceMotion ? 1 : easeOut(time / 0.6);
+    const aTail = TAIL_OPEN * left('tail'), aNeck = NECK_OPEN * left('neck');
+    const aHead = HEAD_OPEN * left('head'), aWing = flap + WING_OPEN * left('wing', easeBack);
 
     for (let i = 0; i < F; i++) {
       const f = faces[i];
@@ -415,11 +409,17 @@ function init() {
         if (f.part === 'wing') {
           // Rotate about the hinge line (along x through H), each wing upward.
           const s = Math.sign(p.z - H.z) || 1, dz = (p.z - H.z) * s, dy = p.y - H.y;
-          const cf = Math.cos(flap), sf = Math.sin(flap);
+          const cf = Math.cos(aWing), sf = Math.sin(aWing);
           p.y = H.y + dy * cf + dz * sf;
           p.z = H.z + s * (dz * cf - dy * sf);
+        } else if (f.part === 'tail') {
+          turnZ(p, T, aTail);
+        } else if (f.part === 'neck' || f.part === 'head') {
+          if (f.part === 'head') turnZ(p, D, aHead);
+          turnZ(p, A, aNeck);
+          p.sub(A).applyQuaternion(qLook).add(A);
         }
-        if (f.part === 'neck') p.sub(A).applyQuaternion(qLook).add(A);
+        p.multiplyScalar(0.7 + 0.3 * intro);
       }
       // Burst: each facet flies out, spins on its own axis, and the whole
       // swarm circles once around the vertical before folding back.
@@ -429,26 +429,8 @@ function init() {
         tmp2.copy(tmp).addScaledVector(f.dir, e * 1.1).applyAxisAngle(AX_Y, orbit);
         for (let j = 0; j < 3; j++) out[j].sub(tmp).applyQuaternion(q).add(tmp2);
       }
-      // Fold: lerp from the flat sheet with a small arc toward the camera.
-      if (!reduceMotion && time < FOLD_END + 0.1) {
-        const t = ease((time - f.delay) / 1.15);
-        for (let j = 0; j < 3; j++) {
-          const s = f.sheet[j];
-          const lift = Math.sin(Math.PI * t) * s.distanceTo(out[j]) * 0.35;
-          out[j].lerp(s, 1 - t);
-          tmp.set(0, 0, lift).applyQuaternion(invBaseQ);
-          out[j].add(tmp).multiplyScalar(0.6 + 0.4 * intro);
-        }
-      }
       for (let j = 0; j < 3; j++) out[j].toArray(posArr, i * 9 + j * 3);
     }
-    // It starts as plain paper and turns to metal as the last folds land.
-    const m = reduceMotion ? 1 : ease((time - 1.3) / 1.4);
-    mat.metalness = m;
-    mat.roughness = 0.75 - 0.65 * m;
-    mat.clearcoat = m;
-    mat.iridescence = 0.35 * m;
-    mat.emissive.copy(C.paper).multiplyScalar(0.55 * (1 - m));
     geo.attributes.position.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();

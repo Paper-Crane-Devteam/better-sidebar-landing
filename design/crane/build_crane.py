@@ -14,7 +14,7 @@ So in units of body length (= wing root = 1.0):
 
 Axes in Blender: crane faces -X, wings spread along +-Y, Z is up.
 (glTF export converts to Y-up: Blender +Y becomes glTF -Z.)
-Objects: body, neck (includes head), tail, wing_L, wing_R.
+Objects: body, neck, head, tail, wing_L, wing_R.
 """
 import bpy, bmesh, math, sys
 from mathutils import Vector
@@ -117,14 +117,15 @@ k_back = lerp(n_b, n_tip, P['fold_t'])
 k_mid = lerp(k_front, k_back, 0.5)
 h_dir = V(-math.cos(math.radians(P['head_angle'])), 0, -math.sin(math.radians(P['head_angle'])))
 head_tip = k_mid + h_dir * P['head_len']
-neck = []
+neck, head = [], []
 for s in (1, -1):
     r0 = n_mid + V(0, 0.13 * s, 0)
     r1 = k_mid + V(0, 0.035 * s, 0)
     neck += [(n_a, r0, r1, k_front), (r0, n_b, k_back, r1)]
     hr = k_mid + V(0, 0.02 * s, 0.01)
-    neck += [(k_front, hr, head_tip), (hr, k_back, head_tip), (k_front, r1, hr), (r1, k_back, hr)]
+    head += [(k_front, hr, head_tip), (hr, k_back, head_tip), (k_front, r1, hr), (r1, k_back, hr)]
 make('neck', neck)
+make('head', head)   # separate so the web intro can reverse-fold it
 
 t_a, t_b = V(0.5, 0, -0.01), V(0.2, 0, -0.3)
 t_mid = lerp(t_a, t_b, 0.5)
@@ -160,7 +161,10 @@ for o in objs:
 # Pivots for the web animation (exported as empty nodes):
 #  pivot_neck  - the neck turns toward the pointer around here
 #  pivot_hinge - the wings flap around the hinge line through here
-for name, p in (('pivot_neck', n_mid), ('pivot_hinge', lerp(RF, RB, 0.5))):
+#  pivot_tail  - the tail's reverse fold turns around here
+#  pivot_head  - the head's reverse fold turns around here
+for name, p in (('pivot_neck', n_mid), ('pivot_hinge', lerp(RF, RB, 0.5)),
+                ('pivot_tail', t_mid), ('pivot_head', k_mid)):
     e = bpy.data.objects.new(name, None)
     e.location = p - c
     bpy.context.collection.objects.link(e)
