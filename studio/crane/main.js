@@ -54,7 +54,7 @@ function init() {
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(30, 1, 0.1, 50);
-  camera.position.set(0, 0, 6.5);
+  camera.position.set(0, 0, 5.8);
 
   // ---------- Environment: a painted sky of the palette ----------
   // The crane is dark mirror-like metal; what you see on each facet is this
@@ -103,35 +103,82 @@ function init() {
   scene.add(new AmbientLight(C.deep, 0.4));
 
   // ---------- Crane geometry ----------
-  // Crane faces -x, wings spread along ±z, y is up.
+  // Proportions follow a real folded crane: a full diamond body, wings as
+  // broad triangles hinged along the whole top of the body and curving
+  // gently down, neck and tail as V-shaped flaps with blunt tips, and a
+  // reverse-folded head. Crane faces -x, wings spread along ±z, y is up.
   const v = (x, y, z) => new Vector3(x, y, z);
-  const A = v(-0.42, -0.22, 0);   // neck root
-  const Bk = v(0.42, -0.22, 0);   // tail root
-  const Top = v(0, 0.12, 0);      // ridge between the wings
-  const Bot = v(0, -0.48, 0);     // keel
-  const NB = v(-0.16, -0.02, 0);  // front wing root
-  const TB = v(0.16, -0.02, 0);   // back wing root
-  const N = v(-0.8, 0.8, 0);      // top of the neck
-  const H = v(-1.04, 0.6, 0);     // beak
-  const T = v(0.88, 1.08, 0);     // tail tip
-  const N2 = A.clone().lerp(N, 0.86);
-  const mid = (a, b, dz) => a.clone().add(b).multiplyScalar(0.5).add(v(0, 0, dz));
+  const lerp = (a, b, t) => a.clone().lerp(b, t);
+  const Fb = v(-0.5, -0.24, 0);   // front point of the body (neck root)
+  const Bb = v(0.5, -0.24, 0);    // back point of the body (tail root)
+  const RF = v(-0.36, 0.0, 0);    // front end of the wing hinge
+  const RB = v(0.36, 0.0, 0);     // back end of the wing hinge
+  const K = v(0, -0.56, 0);       // keel
+  // neck: from the front body point up and forward
+  const NP = lerp(Fb, RF, 0.62);
+  const Nt0 = v(-0.92, 0.6, 0), Nt1 = v(-0.86, 0.66, 0);   // blunt top of the neck
+  const Hp = lerp(lerp(Fb, Nt0, 0.86), lerp(NP, Nt1, 0.86), 0.5); // head pivot
+  const H = v(-1.1, 0.5, 0);      // beak
+  // tail: from the back body point up and back
+  const TP = lerp(Bb, RB, 0.62);
+  const Tt0 = v(0.86, 0.74, 0), Tt1 = v(0.8, 0.8, 0);
+  const A = Fb.clone();           // pivot for the neck's look-at
+  const N = Hp.clone();           // pivot for the head's nod
 
-  const faces = []; // { p: [Vector3 x3], part, side }
-  const add = (part, side, a, b, c) => faces.push({ p: [a.clone(), b.clone(), c.clone()], part, side });
+  const faces = []; // { p: [Vector3 x3], part, side, inset }
+  let panel = 0;
+  const add = (part, side, a, b, c, inset = 0.016, pid = panel++) =>
+    faces.push({ p: [a.clone(), b.clone(), c.clone()], part, side, inset, panel: pid });
   for (const s of [1, -1]) {
-    const S = v(0, -0.17, 0.18 * s);
-    add('body', s, A, Top, S); add('body', s, Top, Bk, S); add('body', s, Bk, Bot, S); add('body', s, Bot, A, S);
-    const nm = mid(A, NB, 0.1 * s);
-    add('neck', s, A, nm, N); add('neck', s, nm, NB, N);
-    const hm = mid(N, N2, 0.03 * s);
-    add('head', s, N, hm, H); add('head', s, hm, N2, H);
-    const tm = mid(TB, Bk, 0.1 * s);
-    add('tail', s, Bk, tm, T); add('tail', s, tm, TB, T);
-    const W = v(0.2, 0.3, 1.22 * s);
-    const Wf = v(-0.5, -0.2, 0.78 * s);
-    const Wb = v(0.5, -0.12, 0.7 * s);
-    add('wing', s, NB, Top, W); add('wing', s, Top, TB, W); add('wing', s, NB, W, Wf); add('wing', s, TB, Wb, W);
+    const S = v(0, -0.2, 0.3 * s);        // side of the body
+    add('body', s, Fb, RF, S); add('body', s, RF, RB, S); add('body', s, RB, Bb, S);
+    add('body', s, Bb, K, S); add('body', s, K, Fb, S);
+
+    // Neck: two faces per side meeting on a ridge that stands off the
+    // centre plane, so it reads as a folded flap, not a blade.
+    const nr = lerp(Fb, NP, 0.5).add(v(0, 0, 0.12 * s));
+    const nrTop = lerp(Nt0, Nt1, 0.5).add(v(0, 0, 0.035 * s));
+    const n0 = lerp(Fb, Nt0, 0.86), n1 = lerp(NP, Nt1, 0.86), nr1 = lerp(nr, nrTop, 0.86);
+    { const a = panel++, b = panel++;
+      add('neck', s, Fb, nr, n0, 0.012, a); add('neck', s, nr, nr1, n0, 0.012, a);
+      add('neck', s, nr, NP, n1, 0.012, b); add('neck', s, nr, n1, nr1, 0.012, b); }
+    // Head: reverse fold at the top of the neck, ending in the beak.
+    const hr = lerp(n0, n1, 0.5).add(v(0, 0.02, 0.05 * s));
+    add('head', s, n0, hr, H, 0.008); add('head', s, hr, n1, H, 0.008);
+    add('head', s, n0, Nt0, hr, 0.008); add('head', s, hr, Nt0, Nt1, 0.008);
+
+    // Tail
+    const tr = lerp(Bb, TP, 0.5).add(v(0, 0, 0.12 * s));
+    const trTop = lerp(Tt0, Tt1, 0.5).add(v(0, 0, 0.035 * s));
+    { const a = panel++, b = panel++;
+      add('tail', s, Bb, Tt0, tr, 0.012, a); add('tail', s, tr, Tt0, trTop, 0.012, a);
+      add('tail', s, tr, Tt1, TP, 0.012, b); add('tail', s, tr, trTop, Tt1, 0.012, b); }
+    add('tail', s, Tt0, Tt1, trTop, 0.006);
+
+    // Wing: a broad triangle on the full hinge RF-RB, with a centre
+    // crease, split into spans that bend down and lift at the tip so the
+    // light rolls across it.
+    const W = v(0.08, 0.32, 1.12 * s);
+    const hingeMid = lerp(RF, RB, 0.5).add(v(0, 0.05, 0));
+    const SPANS = 4;
+    const at = (edge, u) => {
+      const p = edge === 'f' ? lerp(RF, W, u) : edge === 'b' ? lerp(RB, W, u) : lerp(hingeMid, W, u);
+      p.y += -0.09 * Math.sin(Math.PI * u * 0.9) + (edge === 'c' ? 0.05 * (1 - u) : 0);
+      return p;
+    };
+    // Front and back half of the wing are one panel each; only the hinge
+    // and the centre crease show a gap.
+    const front = panel++, back = panel++;
+    for (let i = 0; i < SPANS; i++) {
+      const u0 = i / SPANS, u1 = (i + 1) / SPANS;
+      const f0 = at('f', u0), f1 = at('f', u1), c0 = at('c', u0), c1 = at('c', u1), b0 = at('b', u0), b1 = at('b', u1);
+      add('wing', s, f0, f1, c0, 0, front); add('wing', s, c0, f1, c1, 0, front);
+      add('wing', s, c0, c1, b0, 0, back); add('wing', s, b0, c1, b1, 0, back);
+    }
+  }
+  for (let i = faces.length - 1; i >= 0; i--) {
+    const [a, b, c] = faces[i].p;
+    if (b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() < 1e-8) faces.splice(i, 1);
   }
   // Centre and fit into a unit sphere.
   {
@@ -153,7 +200,7 @@ function init() {
   });
 
   // Base orientation of the crane inside the scene.
-  const BASE = new Euler(0.5, -0.78, 0.06, 'XYZ');
+  const BASE = new Euler(0.7, -0.95, 0.1, 'XYZ');
   const baseQ = new Quaternion().setFromEuler(BASE);
   const invBaseQ = baseQ.clone().invert();
 
@@ -204,7 +251,7 @@ function init() {
   const tints = [C.deep, C.mid, C.lit, C.cyan, C.gold, C.mid, C.deep];
   const colors = new Float32Array(F * 9);
   faces.forEach((f, i) => {
-    const col = C.ink.clone().lerp(tints[i % tints.length], 0.5).lerp(new Color(1, 1, 1), 0.72);
+    const col = C.ink.clone().lerp(tints[f.panel % tints.length], 0.5).lerp(new Color(1, 1, 1), 0.72);
     for (let j = 0; j < 3; j++) col.toArray(colors, i * 9 + j * 3);
   });
 
@@ -269,13 +316,28 @@ function init() {
   }
   rig.add(shards);
 
-  // ---------- Dust: small motes drifting in a curl-noise flow ----------
+  // ---------- Dust: small motes drifting around the crane ----------
+  // Each mote follows its own slow tilted orbit plus a few layered sine
+  // wobbles. Position is a function of time, not integrated, so the swarm
+  // never drifts into clumps. The pointer and the burst only add an offset
+  // that springs back.
   const DUST = reduceMotion ? 0 : (small ? 70 : 150);
   const dustPos = new Float32Array(DUST * 3);
   const dustCol = new Float32Array(DUST * 3);
+  const motes = [];
   for (let i = 0; i < DUST; i++) {
-    const p = randomInShell(1.1, 1.9);
-    p.toArray(dustPos, i * 3);
+    const axis = randomInShell(1, 1).normalize();
+    axis.y = Math.abs(axis.y) + 1.2; axis.normalize();       // mostly horizontal orbits
+    const start = randomInShell(1, 1).normalize();
+    start.addScaledVector(axis, -start.dot(axis)).normalize(); // in the orbit plane
+    motes.push({
+      axis, start,
+      r: 1.15 + Math.random() * 0.8,
+      w: (0.05 + Math.random() * 0.09) * (Math.random() < 0.5 ? -1 : 1),
+      ph: Array.from({ length: 6 }, () => Math.random() * Math.PI * 2),
+      fq: Array.from({ length: 3 }, () => 0.2 + Math.random() * 0.5),
+      off: new Vector3(), vel: new Vector3(),
+    });
     palette[i % palette.length].toArray(dustCol, i * 3);
   }
   const dustGeo = new BufferGeometry();
@@ -436,7 +498,7 @@ function init() {
       tmp.copy(out[0]).add(out[1]).add(out[2]).divideScalar(3);
       for (let j = 0; j < 3; j++) {
         const d = out[j].distanceTo(tmp) || 1;
-        out[j].lerp(tmp, Math.min(0.016 / d, 0.4));
+        out[j].lerp(tmp, Math.min(f.inset / d, 0.4));
         out[j].toArray(posArr, i * 9 + j * 3);
       }
     }
@@ -478,21 +540,22 @@ function init() {
     // Dust
     if (DUST) {
       dust.material.opacity = 0.95 * MathUtils.clamp((time - FOLD_END + 0.6) / 1.5, 0, 1);
-      const a = dustGeo.attributes.position.array;
+      const arr = dustGeo.attributes.position.array;
       for (let i = 0; i < DUST; i++) {
-        const o = i * 3;
-        tmp.set(a[o], a[o + 1], a[o + 2]);
-        curl(tmp, time * 0.25, tmp2);
-        tmp2.multiplyScalar(0.18 * dt);
-        // keep the motes in a loose shell around the crane
-        const len = tmp.length();
-        if (len > 2.0) tmp2.addScaledVector(tmp, -0.25 * dt);
-        if (len < 1.0) tmp2.addScaledVector(tmp, 0.25 * dt);
-        // the pointer pushes them away, and the burst blows them outward
+        const m = motes[i];
+        const ph = m.ph, fq = m.fq;
+        tmp.copy(m.start).applyAxisAngle(m.axis, ph[0] + time * m.w).multiplyScalar(m.r);
+        tmp.y *= 0.8;
+        tmp.x += 0.12 * Math.sin(time * fq[0] + ph[1]);
+        tmp.y += 0.1 * Math.sin(time * fq[1] + ph[2]);
+        tmp.z += 0.12 * Math.sin(time * fq[2] + ph[3]);
+        // Offset from the pointer and the burst: a damped spring back to 0.
         const pd = tmp.distanceTo(pointerWorld);
-        if (pd < 0.7) tmp2.addScaledVector(tmp.clone().sub(pointerWorld).normalize(), (0.7 - pd) * 1.6 * dt);
-        if (e > 0 && bt < 0.5) tmp2.addScaledVector(tmp, 0.6 * dt);
-        a[o] += tmp2.x; a[o + 1] += tmp2.y; a[o + 2] += tmp2.z;
+        if (pd < 0.6) m.vel.addScaledVector(tmp2.copy(tmp).sub(pointerWorld).normalize(), (0.6 - pd) * 6 * dt);
+        if (e > 0 && bt < 0.4) m.vel.addScaledVector(tmp2.copy(tmp).normalize(), 2.2 * dt);
+        m.vel.addScaledVector(m.off, -6 * dt).multiplyScalar(Math.exp(-3 * dt));
+        m.off.addScaledVector(m.vel, dt);
+        tmp.add(m.off).toArray(arr, i * 3);
       }
       dustGeo.attributes.position.needsUpdate = true;
     }
@@ -523,7 +586,7 @@ function init() {
   }
 
   fig.classList.add('is-3d');
-  if (location.search.includes('crane-debug')) window.__crane = { mat, scene, renderer, dust, C, faces, geo, seek(t) { frozen = true; time = t; frame(); }, play() { frozen = false; }, burst() { startBurst(); } };
+  if (location.search.includes('crane-debug')) window.__crane = { crane, camera, mat, scene, renderer, dust, C, faces, geo, seek(t) { frozen = true; time = t; frame(); }, play() { frozen = false; }, burst() { startBurst(); } };
   new ResizeObserver(resize).observe(canvas);
   resize();
   if (reduceMotion) { time = 10; frame(); }
@@ -560,15 +623,4 @@ function randomInShell(r0, r1) {
   const s = Math.sqrt(1 - u * u);
   const r = r0 + (r1 - r0) * Math.cbrt(Math.random());
   return new Vector3(s * Math.cos(th) * r, u * r * 0.75, s * Math.sin(th) * r * 0.6);
-}
-
-// Divergence-free flow: curl of a cheap trigonometric vector potential.
-function curl(p, t, out) {
-  const { x, y, z } = p;
-  // potential ψ = (sin(1.3y + t), sin(1.7z + t*1.1), sin(1.1x + t*0.9))
-  // curl ψ = (∂ψz/∂y − ∂ψy/∂z, ∂ψx/∂z − ∂ψz/∂x, ∂ψy/∂x − ∂ψx/∂y)
-  const dPsiY_dz = 1.7 * Math.cos(1.7 * z + t * 1.1);
-  const dPsiZ_dx = 1.1 * Math.cos(1.1 * x + t * 0.9);
-  const dPsiX_dy = 1.3 * Math.cos(1.3 * y + t);
-  return out.set(-dPsiY_dz + 0.35, -dPsiZ_dx, -dPsiX_dy);
 }
